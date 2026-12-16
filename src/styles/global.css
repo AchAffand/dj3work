@@ -1855,3 +1855,27 @@ h1 { margin: 0; color: var(--ink); font-size: clamp(28px, 3vw, 37px); font-weigh
 .recap-success-toast button { flex: 0 0 auto; margin-left: auto; border: 0; background: transparent; color: inherit; font-size: 20px; line-height: 1; cursor: pointer; }
 @keyframes recap-toast-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: translateY(0); } }
 @media (max-width: 520px) { .recap-success-toast { top: 12px; right: 12px; width: calc(100vw - 24px); } }
+
+
+/* Project revision history */
+.project-version-group { border-bottom: 1px solid #EFEFEF; }
+.project-version-group:last-child { border-bottom: 0; }
+.project-version-group .project-list-row { border-bottom: 1px solid #F1F1F1; }
+.project-version-group .project-revision-row { padding-left: 42px; background: #FCFCFB; }
+.project-version-tools { display: flex; align-items: center; justify-content: flex-end; gap: 12px; padding: 7px 18px 9px; background: #FAFAF9; }
+.project-version-tools > span { color: #858585; font-size: 10px; }
+.project-version-tools .secondary-button { min-height: 29px; margin: 0; font-size: 9px; }
+.project-compare-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 18px; }
+.project-compare-grid > div { display: grid; gap: 8px; min-width: 0; padding: 14px; border: 1px solid #E8E8E8; border-radius: 9px; background: #FCFCFC; }
+.project-compare-grid small { color: #888; font-size: 9px; font-weight: 750; letter-spacing: .1em; }
+.project-compare-grid strong { overflow-wrap: anywhere; color: #333; font-size: 12px; }
+.project-compare-grid span { color: #858585; font-size: 10px; }
+.project-compare-grid b { color: #303030; font-size: 14px; font-variant-numeric: tabular-nums; }
+.project-compare-delta { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 13px; padding: 13px 14px; border-radius: 8px; background: #F4F4F2; }
+.project-compare-delta span { color: #666; font-size: 11px; }
+.project-compare-delta strong { color: #303030; font-size: 14px; font-variant-numeric: tabular-nums; }
+@media (max-width: 760px) {
+  .project-version-group .project-revision-row { padding-left: 16px; }
+  .project-version-tools { align-items: flex-start; flex-direction: column; }
+  .project-compare-grid { grid-template-columns: 1fr; }
+}
