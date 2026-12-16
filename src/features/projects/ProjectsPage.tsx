@@ -6,6 +6,8 @@ import { formatDate } from "../../app/format";
 import { useAppServices } from "../../app/AppServices";
 import { useToast } from "../../app/ToastProvider";
 
+type ProjectGroup = { root: ProjectSummary; revisions: ProjectSummary[] };
+
 export function ProjectsPage() {
   const { repository } = useAppServices();
   const { notify } = useToast();
@@ -16,20 +18,33 @@ export function ProjectsPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [pendingDelete, setPendingDelete] = useState<ProjectSummary | null>(null);
   const [deletingProjectId, setDeletingProjectId] = useState<string | null>(null);
+  const [cloningProjectId, setCloningProjectId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
   const loadProjects = useCallback(async () => {
     if (!repository) return;
     setLoading(true);
     setError(null);
-    try {
-      setProjects(await repository.listProjects());
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Daftar proyek tidak dapat dibuka.");
-    } finally {
-      setLoading(false);
-    }
+    try { setProjects(await repository.listProjects()); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : "Daftar proyek tidak dapat dibuka."); }
+    finally { setLoading(false); }
   }, [repository]);
+
+  async function cloneProject(project: ProjectSummary) {
+    if (!repository) return;
+    setCloningProjectId(project.id);
+    setActionError(null);
+    try {
+      const newId = await repository.cloneProject(project.id);
+      notify("success", `Salinan revisi dari “${project.name}” berhasil dibuat. Proyek asli tetap utuh.`);
+      await loadProjects();
+      navigate(`/calculator?project=${encodeURIComponent(newId)}`);
+    } catch (cause) {
+      const detail = cause instanceof Error ? cause.message : "Proyek gagal diduplikasi.";
+      setActionError(detail);
+      notify("error", detail);
+    } finally { setCloningProjectId(null); }
+  }
 
   async function deleteProject(project: ProjectSummary) {
     if (!repository) return;
@@ -44,30 +59,68 @@ export function ProjectsPage() {
       const detail = cause instanceof Error ? cause.message : "Proyek gagal dihapus.";
       setActionError(detail);
       notify("error", detail);
-    } finally {
-      setDeletingProjectId(null);
-    }
+    } finally { setDeletingProjectId(null); }
   }
 
   useEffect(() => { void loadProjects(); }, [loadProjects]);
 
-  const filteredProjects = useMemo(() => {
+  const groups = useMemo<ProjectGroup[]>(() => {
+    const byId = new Map(projects.map((project) => [project.id, project]));
+    const grouped = new Map<string, ProjectSummary[]>();
+    for (const project of projects) {
+      const rootId = project.parentProjectId ?? project.id;
+      const members = grouped.get(rootId) ?? [];
+      members.push(project);
+      grouped.set(rootId, members);
+    }
+    const result: ProjectGroup[] = [];
+    for (const [rootId, members] of grouped) {
+      const root = byId.get(rootId) ?? members.find((item) => !item.parentProjectId) ?? members[0];
+      if (!root) continue;
+      const revisions = members.filter((item) => item.id !== root.id)
+        .sort((a, b) => (a.revisionNumber ?? 0) - (b.revisionNumber ?? 0));
+      result.push({ root, revisions });
+    }
+    return result.sort((a, b) =>
+      (Date.parse(b.root.createdAt ?? b.root.updatedAt) || 0) -
+      (Date.parse(a.root.createdAt ?? a.root.updatedAt) || 0),
+    );
+  }, [projects]);
+
+  const visibleGroups = useMemo(() => {
     const query = searchQuery.trim().toLocaleLowerCase("id-ID");
-    return [...projects]
-      .sort((a, b) => {
-        // Urutkan berdasarkan waktu proyek dibuat, bukan terakhir diedit.
-        // Proyek terbaru berada di atas; proyek terlama berada di bawah.
-        const dateA = Date.parse(a.createdAt ?? a.updatedAt) || 0;
-        const dateB = Date.parse(b.createdAt ?? b.updatedAt) || 0;
-        return dateB - dateA;
-      })
-      .filter((project) =>
-        !query || project.name.toLocaleLowerCase("id-ID").includes(query),
-      );
-  }, [projects, searchQuery]);
+    if (!query) return groups;
+    return groups.flatMap((group) => {
+      const rootMatches = group.root.name.toLocaleLowerCase("id-ID").includes(query);
+      const revisions = group.revisions.filter((item) => item.name.toLocaleLowerCase("id-ID").includes(query));
+      return rootMatches || revisions.length ? [{ root: group.root, revisions: rootMatches ? group.revisions : revisions }] : [];
+    });
+  }, [groups, searchQuery]);
 
   if (loading) return <AppPageState title="Memuat proyek" detail="Daftar proyek sedang disiapkan." />;
   if (error) return <AppPageState title="Proyek belum dapat dimuat" detail={error} tone="error" actionLabel="Coba lagi" onAction={() => void loadProjects()} />;
+
+  const visibleCount = visibleGroups.reduce((sum, group) => sum + 1 + group.revisions.length, 0);
+  const renderProject = (project: ProjectSummary, isRevision = false) => (
+    <article className={`project-list-row${isRevision ? " project-revision-row" : ""}`} key={project.id}>
+      <span className="project-list-icon" aria-label={isRevision ? `Revisi ${project.revisionNumber ?? 1}` : "Proyek asli"}>
+        {isRevision ? `R${project.revisionNumber ?? 1}` : "▤"}
+      </span>
+      <span className="project-list-main">
+        <strong>{project.name}</strong>
+        <small>{isRevision ? `Revisi ${project.revisionNumber ?? ""} · ` : "Proyek asli · "}{project.modelCount} model kusen · oleh {project.createdBy ?? "Pengguna"}</small>
+      </span>
+      <span className="project-list-date">Dibuat {formatDate(project.createdAt ?? project.updatedAt)}</span>
+      <div className="project-list-actions">
+        <button className="secondary-button" type="button" aria-label={`Buat revisi dari ${project.name}`} disabled={cloningProjectId !== null} onClick={() => void cloneProject(project)}>
+          {cloningProjectId === project.id ? "Menyalin…" : "＋ Revisi"}
+        </button>
+        <button className="secondary-button" type="button" aria-label={`Edit ${project.name}`} onClick={() => navigate(`/calculator?project=${encodeURIComponent(project.id)}`)}>Edit</button>
+        <button className="secondary-button" type="button" aria-label={`Cetak ${project.name}`} onClick={() => navigate(`/projects/${encodeURIComponent(project.id)}/print`)}>Cetak</button>
+        <button className="secondary-button project-delete-button" type="button" aria-label={`Hapus ${project.name}`} onClick={() => { setActionError(null); setPendingDelete(project); }}>Hapus</button>
+      </div>
+    </article>
+  );
 
   return (
     <section className="page-content">
@@ -75,7 +128,7 @@ export function ProjectsPage() {
         <div className="page-intro">
           <p className="eyebrow">ARSIP PERHITUNGAN</p>
           <h1>Proyek</h1>
-          <p className="page-description">Semua perhitungan tersimpan milik ruang kerja ini.</p>
+          <p className="page-description">Proyek asli dan seluruh revisinya dikelompokkan bersama. Membuat revisi tidak mengubah proyek sumber.</p>
         </div>
         <button className="primary-button" type="button" onClick={() => navigate("/calculator")}>＋ Buat perhitungan</button>
       </div>
@@ -92,30 +145,18 @@ export function ProjectsPage() {
           <div className="projects-toolbar">
             <label className="project-search">
               <span className="project-search-icon" aria-hidden="true">⌕</span>
-              <input
-                type="search"
-                aria-label="Cari proyek"
-                placeholder="Cari nama proyek..."
-                value={searchQuery}
-                onChange={(event) => setSearchQuery(event.target.value)}
-              />
+              <input type="search" aria-label="Cari proyek" placeholder="Cari nama proyek..." value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} />
               {searchQuery && <button className="project-search-clear" type="button" aria-label="Hapus pencarian" onClick={() => setSearchQuery("")}>×</button>}
             </label>
-            <span className="project-search-count">{searchQuery.trim() ? `${filteredProjects.length} dari ${projects.length} proyek` : `${projects.length} proyek`}</span>
+            <span className="project-search-count">{searchQuery.trim() ? `${visibleCount} dari ${projects.length} proyek` : `${projects.length} proyek`}</span>
           </div>
-          {filteredProjects.length > 0 ? (
+          {visibleGroups.length > 0 ? (
             <div className="project-list">
-              {filteredProjects.map((project, index) => (
-                <article className="project-list-row" key={project.id}>
-                  <span className="project-list-icon" aria-label={`Nomor proyek ${filteredProjects.length - index}`}>{filteredProjects.length - index}</span>
-                  <span className="project-list-main"><strong>{project.name}</strong><small>{project.modelCount} model kusen · oleh {project.createdBy ?? "Pengguna"}</small></span>
-                  <span className="project-list-date">Dibuat {formatDate(project.createdAt ?? project.updatedAt)}</span>
-                  <div className="project-list-actions">
-                    <button className="secondary-button" type="button" aria-label={`Edit ${project.name}`} onClick={() => navigate(`/calculator?project=${encodeURIComponent(project.id)}`)}>Edit</button>
-                    <button className="secondary-button" type="button" aria-label={`Cetak ${project.name}`} onClick={() => navigate(`/projects/${encodeURIComponent(project.id)}/print`)}>Cetak</button>
-                    <button className="secondary-button project-delete-button" type="button" aria-label={`Hapus ${project.name}`} onClick={() => { setActionError(null); setPendingDelete(project); }}>Hapus</button>
-                  </div>
-                </article>
+              {visibleGroups.map((group) => (
+                <div className="project-version-group" key={group.root.id}>
+                  {renderProject(group.root)}
+                  {group.revisions.map((revision) => renderProject(revision, true))}
+                </div>
               ))}
             </div>
           ) : (
@@ -127,10 +168,11 @@ export function ProjectsPage() {
           )}
         </>
       )}
+      {actionError && !pendingDelete && <div className="notice-banner error" role="alert">{actionError}</div>}
       {pendingDelete && <div className="formula-modal-backdrop formula-confirm-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && deletingProjectId === null) setPendingDelete(null); }}>
         <section className="formula-create-modal formula-confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="delete-project-title" aria-describedby="delete-project-description">
           <p className="eyebrow">ARSIP PROYEK</p>
-          <h2 id="delete-project-title">Hapus proyek ini?</h2>
+          <h2>Hapus proyek ini?</h2>
           <p id="delete-project-description">Proyek <strong>{pendingDelete.name}</strong> beserta rincian model dan harga tersimpannya akan dihapus. Tindakan ini tidak bisa dibatalkan.</p>
           {actionError && <div className="notice-banner error" role="alert">{actionError}</div>}
           <div className="formula-modal-actions formula-confirm-actions">
