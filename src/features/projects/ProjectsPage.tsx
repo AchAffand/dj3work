@@ -214,6 +214,19 @@ export function ProjectsPage() {
               {visibleGroups.map((group) => (
                 <div className="project-version-group" key={group.root.id}>
                   {renderProject(group.root)}
+                  {group.revisions.length > 0 && (
+                    <div className="project-version-tools">
+                      <span>{group.revisions.length} revisi tersimpan</span>
+                      <button
+                        className="secondary-button"
+                        type="button"
+                        disabled={comparing}
+                        onClick={() => void compareVersions(group.root, group.revisions[group.revisions.length - 1])}
+                      >
+                        {comparing ? "Memuat…" : "Bandingkan asli vs revisi terbaru"}
+                      </button>
+                    </div>
+                  )}
                   {group.revisions.map((revision) => renderProject(revision, true))}
                 </div>
               ))}
