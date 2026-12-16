@@ -6,40 +6,6 @@ import { formatDate } from "../../app/format";
 import { useAppServices } from "../../app/AppServices";
 import { useToast } from "../../app/ToastProvider";
 
-  let total = 0;
-  for (const line of project.lines) {
-    for (const material of line.resultSnapshot.items) {
-      const candidates = project.prices.filter((price) => price.materialCode === material.materialCode);
-      const exact = line.priceCatalogId && line.priceVariantId
-        ? candidates.find((price) => price.catalogId === line.priceCatalogId && price.variantId === line.priceVariantId)
-        : undefined;
-      const price = exact ?? candidates.find((candidate) => candidate.unitPrice !== null) ?? candidates[0];
-      if (price?.unitPrice !== null && price?.unitPrice !== undefined) {
-        total += material.quantity * line.count * price.unitPrice;
-      }
-    }
-  }
-
-  const extras = project.extraMaterials ?? [];
-  for (const item of extras) {
-    if (item.unitPrice === null) continue;
-    if (item.modelLineId) {
-      const line = project.lines.find((candidate) => candidate.id === item.modelLineId);
-      if (line) total += item.quantity * line.count * item.unitPrice;
-      continue;
-    }
-    const option = parseFormulaOptionMaterialKey(item.name);
-    if (option) {
-      const line = project.lines[option.modelIndex - 1];
-      total += item.quantity * (line?.count ?? 1) * item.unitPrice;
-    } else {
-      total += item.quantity * item.unitPrice;
-    }
-  }
-  return total;
-}
-
-
 export function ProjectsPage() {
   const { repository } = useAppServices();
   const { notify } = useToast();
