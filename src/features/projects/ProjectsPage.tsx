@@ -48,7 +48,27 @@ export function ProjectsPage() {
     } finally { setCloningProjectId(null); }
   }
 
-  async function compareVersions(originalSummary: ProjectSummary, revisionSummary: ProjectSummary) {\n    if (!repository) return;\n    setComparing(true);\n    setActionError(null);\n    try {\n      const [original, revision] = await Promise.all([repository.loadProject(originalSummary.id), repository.loadProject(revisionSummary.id)]);\n      if (!original || !revision) throw new Error("Salah satu versi proyek tidak dapat dibuka.");\n      setComparison({ original, revision });\n    } catch (cause) {\n      const detail = cause instanceof Error ? cause.message : "Perbandingan proyek gagal dimuat.";\n      setActionError(detail);\n      notify("error", detail);\n    } finally { setComparing(false); }\n  }\n\n  async function deleteProject(project: ProjectSummary) {
+  async function compareVersions(originalSummary: ProjectSummary, revisionSummary: ProjectSummary) {
+    if (!repository) return;
+    setComparing(true);
+    setActionError(null);
+    try {
+      const [original, revision] = await Promise.all([
+        repository.loadProject(originalSummary.id),
+        repository.loadProject(revisionSummary.id),
+      ]);
+      if (!original || !revision) throw new Error("Salah satu versi proyek tidak dapat dibuka.");
+      setComparison({ original, revision });
+    } catch (cause) {
+      const detail = cause instanceof Error ? cause.message : "Perbandingan proyek gagal dimuat.";
+      setActionError(detail);
+      notify("error", detail);
+    } finally {
+      setComparing(false);
+    }
+  }
+
+  async function deleteProject(project: ProjectSummary) {
     if (!repository) return;
     setDeletingProjectId(project.id);
     setActionError(null);
