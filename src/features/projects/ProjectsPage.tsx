@@ -73,15 +73,13 @@ export function ProjectsPage() {
   if (loading) return <AppPageState title="Memuat proyek" detail="Daftar proyek sedang disiapkan." />;
   if (error) return <AppPageState title="Proyek belum dapat dimuat" detail={error} tone="error" actionLabel="Coba lagi" onAction={() => void loadProjects()} />;
 
-  const visibleCount = visibleGroups.reduce((sum, group) => sum + 1 + group.revisions.length, 0);
-  const renderProject = (project: ProjectSummary, isRevision = false) => (
-    <article className={`project-list-row${isRevision ? " project-revision-row" : ""}`} key={project.id}>
-      <span className="project-list-icon" aria-label={isRevision ? `Revisi ${project.revisionNumber ?? 1}` : "Proyek asli"}>
-        {isRevision ? `R${project.revisionNumber ?? 1}` : "▤"}
-      </span>
+  const visibleCount = visibleProjects.length;
+  const renderProject = (project: ProjectSummary) => (
+    <article className="project-list-row" key={project.id}>
+      <span className="project-list-icon" aria-hidden="true">▤</span>
       <span className="project-list-main">
         <strong>{project.name}</strong>
-        <small>{isRevision ? `Revisi ${project.revisionNumber ?? ""} · ` : "Proyek asli · "}{project.modelCount} model kusen · oleh {project.createdBy ?? "Pengguna"}</small>
+        <small>{project.modelCount} model kusen · oleh {project.createdBy ?? "Pengguna"}</small>
       </span>
       <span className="project-list-date">Dibuat {formatDate(project.createdAt ?? project.updatedAt)}</span>
       <div className="project-list-actions">
@@ -123,27 +121,9 @@ export function ProjectsPage() {
             </label>
             <span className="project-search-count">{searchQuery.trim() ? `${visibleCount} dari ${projects.length} proyek` : `${projects.length} proyek`}</span>
           </div>
-          {visibleGroups.length > 0 ? (
+          {visibleProjects.length > 0 ? (
             <div className="project-list">
-              {visibleGroups.map((group) => (
-                <div className="project-version-group" key={group.root.id}>
-                  {renderProject(group.root)}
-                  {group.revisions.length > 0 && (
-                    <div className="project-version-tools">
-                      <span>{group.revisions.length} revisi tersimpan</span>
-                      <button
-                        className="secondary-button"
-                        type="button"
-                        disabled={comparing}
-                        onClick={() => void compareVersions(group.root, group.revisions[group.revisions.length - 1])}
-                      >
-                        {comparing ? "Memuat…" : "Bandingkan asli vs revisi terbaru"}
-                      </button>
-                    </div>
-                  )}
-                  {group.revisions.map((revision) => renderProject(revision, true))}
-                </div>
-              ))}
+              {visibleProjects.map((project) => renderProject(project))}
             </div>
           ) : (
             <div className="projects-empty projects-no-results">
