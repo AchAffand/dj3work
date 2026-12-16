@@ -276,6 +276,16 @@ export function createSupabaseRepository(client: SupabaseClient) {
       }));
     },
 
+    async cloneProject(id: string, name?: string): Promise<string> {
+      const { data, error } = await client.rpc("clone_project", {
+        p_project_id: id,
+        p_name: name?.trim() || null,
+      });
+      throwIfError(error);
+      if (typeof data !== "string") throw new Error("Supabase tidak mengembalikan ID proyek duplikat");
+      return data;
+    },
+
     async deleteProject(id: string): Promise<void> {
       const { data, error } = await client.from("projects").delete().eq("id", id).select("id").maybeSingle();
       throwIfError(error);
