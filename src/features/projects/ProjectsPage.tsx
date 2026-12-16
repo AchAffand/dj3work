@@ -5,8 +5,45 @@ import { AppPageState } from "../../app/AppPageState";
 import { formatDate } from "../../app/format";
 import { useAppServices } from "../../app/AppServices";
 import { useToast } from "../../app/ToastProvider";
+import { parseFormulaOptionMaterialKey } from "../recap/materialSelection";
+
 
 type ProjectGroup = { root: ProjectSummary; revisions: ProjectSummary[] };
+
+function estimateProjectTotal(project: Project): number {
+  let total = 0;
+  for (const line of project.lines) {
+    for (const material of line.resultSnapshot.items) {
+      const candidates = project.prices.filter((price) => price.materialCode === material.materialCode);
+      const exact = line.priceCatalogId && line.priceVariantId
+        ? candidates.find((price) => price.catalogId === line.priceCatalogId && price.variantId === line.priceVariantId)
+        : undefined;
+      const price = exact ?? candidates.find((candidate) => candidate.unitPrice !== null) ?? candidates[0];
+      if (price?.unitPrice !== null && price?.unitPrice !== undefined) {
+        total += material.quantity * line.count * price.unitPrice;
+      }
+    }
+  }
+
+  const extras = project.extraMaterials ?? [];
+  for (const item of extras) {
+    if (item.unitPrice === null) continue;
+    if (item.modelLineId) {
+      const line = project.lines.find((candidate) => candidate.id === item.modelLineId);
+      if (line) total += item.quantity * line.count * item.unitPrice;
+      continue;
+    }
+    const option = parseFormulaOptionMaterialKey(item.name);
+    if (option) {
+      const line = project.lines[option.modelIndex - 1];
+      total += item.quantity * (line?.count ?? 1) * item.unitPrice;
+    } else {
+      total += item.quantity * item.unitPrice;
+    }
+  }
+  return total;
+}
+
 
 export function ProjectsPage() {
   const { repository } = useAppServices();
@@ -192,34 +229,20 @@ export function ProjectsPage() {
       )}
       {actionError && !pendingDelete && <div className="notice-banner error" role="alert">{actionError}</div>}
       {comparison && (() => {
-        const total = (project: Project) => [
-          ...project.prices.map((item) => item.unitPrice === null ? 0 : item.unitPrice),
-          ...(project.extraMaterials ?? []).map((item) => item.unitPrice === null ? 0 : item.unitPrice),
-        ].reduce((sum, value, index) => {
-          if (index < project.prices.length) {
-            const price = project.prices[index];
-            const quantity = project.lines.reduce((lineSum, line) =>
-              lineSum + line.resultSnapshot.items.filter((material) => material.materialCode === price.materialCode)
-                .reduce((materialSum, material) => materialSum + material.quantity * line.count, 0), 0);
-            return sum + value * quantity;
-          }
-          const extra = (project.extraMaterials ?? [])[index - project.prices.length];
-          return sum + value * extra.quantity;
-        }, 0);
-        const money = (value: number) => new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(value);
-        const originalTotal = total(comparison.original);
-        const revisionTotal = total(comparison.revision);
+        const originalTotal = estimateProjectTotal(comparison.original);
+        const revisionTotal = estimateProjectTotal(comparison.revision);
         const delta = revisionTotal - originalTotal;
+        const money = (value: number) => new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(value);
         return <div className="formula-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setComparison(null); }}>
           <section className="formula-create-modal" role="dialog" aria-modal="true" aria-labelledby="compare-project-title">
             <p className="eyebrow">PERBANDINGAN VERSI</p>
             <h2 id="compare-project-title">Proyek asli vs revisi</h2>
             <div className="project-compare-grid">
-              <div><small>ASLI</small><strong>{comparison.original.name}</strong><span>{comparison.original.lines.length} model</span><b>{money(originalTotal)}</b></div>
-              <div><small>REVISI</small><strong>{comparison.revision.name}</strong><span>{comparison.revision.lines.length} model</span><b>{money(revisionTotal)}</b></div>
+              <div><small>ASLI</small><strong>{comparison.original.name}</strong><span>{comparison.original.lines.length} model kusen</span><b>{money(originalTotal)}</b></div>
+              <div><small>REVISI</small><strong>{comparison.revision.name}</strong><span>{comparison.revision.lines.length} model kusen</span><b>{money(revisionTotal)}</b></div>
             </div>
             <div className="project-compare-delta"><span>Selisih estimasi total</span><strong>{delta > 0 ? "+" : ""}{money(delta)}</strong></div>
-            <p className="page-description">Nilai dihitung dari snapshot harga dan kuantitas tersimpan pada masing-masing versi. Harga kosong tidak dimasukkan.</p>
+            <p className="page-description">Perhitungan menggunakan snapshot kuantitas dan harga pada masing-masing versi. Item tanpa harga tidak dijumlahkan.</p>
             <div className="formula-modal-actions"><button className="secondary-button" type="button" onClick={() => setComparison(null)}>Tutup</button></div>
           </section>
         </div>;
