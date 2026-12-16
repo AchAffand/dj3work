@@ -244,7 +244,7 @@ export function createSupabaseRepository(client: SupabaseClient) {
     async listProjects(): Promise<ProjectSummary[]> {
       const { data, error } = await client
         .from("projects")
-        .select("id,name,user_id,created_at,updated_at,project_model_lines(model_code,model_count)")
+        .select("id,name,user_id,created_at,updated_at,parent_project_id,revision_number,project_model_lines(model_code,model_count)")
         .order("updated_at", { ascending: false });
       throwIfError(error);
       const rows = (data ?? []) as unknown as Record<string, unknown>[];
@@ -273,10 +273,12 @@ export function createSupabaseRepository(client: SupabaseClient) {
         updatedAt: String(row.updated_at),
         modelCount: ((row.project_model_lines as unknown[]) ?? []).length,
         createdBy: profilesById.get(String(row.user_id ?? "")) ?? "Pengguna",
+        parentProjectId: typeof row.parent_project_id === "string" ? row.parent_project_id : null,
+        revisionNumber: Number(row.revision_number ?? 0),
       }));
     },
 
-    async deleteProject(id: string): Promise<void> {
+    async cloneProject(id: string, name?: string): Promise<string> {\n      const { data, error } = await client.rpc("clone_project", { p_project_id: id, p_name: name?.trim() || null });\n      throwIfError(error);\n      if (typeof data !== "string") throw new Error("Supabase tidak mengembalikan ID revisi baru");\n      return data;\n    },\n\n    async deleteProject(id: string): Promise<void> {
       const { data, error } = await client.from("projects").delete().eq("id", id).select("id").maybeSingle();
       throwIfError(error);
       if (!data) throw new Error("Proyek tidak ditemukan atau tidak dapat dihapus.");
