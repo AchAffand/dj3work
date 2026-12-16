@@ -1,16 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import type { Project, ProjectSummary } from "../../domain/projects/types";
+import type { ProjectSummary } from "../../domain/projects/types";
 import { AppPageState } from "../../app/AppPageState";
 import { formatDate } from "../../app/format";
 import { useAppServices } from "../../app/AppServices";
 import { useToast } from "../../app/ToastProvider";
-import { parseFormulaOptionMaterialKey } from "../recap/materialSelection";
 
-
-type ProjectGroup = { root: ProjectSummary; revisions: ProjectSummary[] };
-
-function estimateProjectTotal(project: Project): number {
   let total = 0;
   for (const line of project.lines) {
     for (const material of line.resultSnapshot.items) {
@@ -57,8 +52,6 @@ export function ProjectsPage() {
   const [deletingProjectId, setDeletingProjectId] = useState<string | null>(null);
   const [cloningProjectId, setCloningProjectId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [comparison, setComparison] = useState<{ original: Project; revision: Project } | null>(null);
-  const [comparing, setComparing] = useState(false);
 
   const loadProjects = useCallback(async () => {
     if (!repository) return;
@@ -75,7 +68,7 @@ export function ProjectsPage() {
     setActionError(null);
     try {
       const newId = await repository.cloneProject(project.id);
-      notify("success", `Salinan revisi dari “${project.name}” berhasil dibuat. Proyek asli tetap utuh.`);
+      notify("success", `Duplikat proyek “${project.name}” berhasil dibuat. Proyek asli tetap utuh.`);
       await loadProjects();
       navigate(`/calculator?project=${encodeURIComponent(newId)}`);
     } catch (cause) {
@@ -83,26 +76,6 @@ export function ProjectsPage() {
       setActionError(detail);
       notify("error", detail);
     } finally { setCloningProjectId(null); }
-  }
-
-  async function compareVersions(originalSummary: ProjectSummary, revisionSummary: ProjectSummary) {
-    if (!repository) return;
-    setComparing(true);
-    setActionError(null);
-    try {
-      const [original, revision] = await Promise.all([
-        repository.loadProject(originalSummary.id),
-        repository.loadProject(revisionSummary.id),
-      ]);
-      if (!original || !revision) throw new Error("Salah satu versi proyek tidak dapat dibuka.");
-      setComparison({ original, revision });
-    } catch (cause) {
-      const detail = cause instanceof Error ? cause.message : "Perbandingan proyek gagal dimuat.";
-      setActionError(detail);
-      notify("error", detail);
-    } finally {
-      setComparing(false);
-    }
   }
 
   async function deleteProject(project: ProjectSummary) {
@@ -123,38 +96,13 @@ export function ProjectsPage() {
 
   useEffect(() => { void loadProjects(); }, [loadProjects]);
 
-  const groups = useMemo<ProjectGroup[]>(() => {
-    const byId = new Map(projects.map((project) => [project.id, project]));
-    const grouped = new Map<string, ProjectSummary[]>();
-    for (const project of projects) {
-      const rootId = project.parentProjectId ?? project.id;
-      const members = grouped.get(rootId) ?? [];
-      members.push(project);
-      grouped.set(rootId, members);
-    }
-    const result: ProjectGroup[] = [];
-    for (const [rootId, members] of grouped) {
-      const root = byId.get(rootId) ?? members.find((item) => !item.parentProjectId) ?? members[0];
-      if (!root) continue;
-      const revisions = members.filter((item) => item.id !== root.id)
-        .sort((a, b) => (a.revisionNumber ?? 0) - (b.revisionNumber ?? 0));
-      result.push({ root, revisions });
-    }
-    return result.sort((a, b) =>
-      (Date.parse(b.root.createdAt ?? b.root.updatedAt) || 0) -
-      (Date.parse(a.root.createdAt ?? a.root.updatedAt) || 0),
-    );
-  }, [projects]);
-
-  const visibleGroups = useMemo(() => {
+  const visibleProjects = useMemo(() => {
     const query = searchQuery.trim().toLocaleLowerCase("id-ID");
-    if (!query) return groups;
-    return groups.flatMap((group) => {
-      const rootMatches = group.root.name.toLocaleLowerCase("id-ID").includes(query);
-      const revisions = group.revisions.filter((item) => item.name.toLocaleLowerCase("id-ID").includes(query));
-      return rootMatches || revisions.length ? [{ root: group.root, revisions: rootMatches ? group.revisions : revisions }] : [];
-    });
-  }, [groups, searchQuery]);
+    const filtered = query
+      ? projects.filter((project) => project.name.toLocaleLowerCase("id-ID").includes(query))
+      : projects;
+    return filtered;
+  }, [projects, searchQuery]);
 
   if (loading) return <AppPageState title="Memuat proyek" detail="Daftar proyek sedang disiapkan." />;
   if (error) return <AppPageState title="Proyek belum dapat dimuat" detail={error} tone="error" actionLabel="Coba lagi" onAction={() => void loadProjects()} />;
@@ -171,8 +119,8 @@ export function ProjectsPage() {
       </span>
       <span className="project-list-date">Dibuat {formatDate(project.createdAt ?? project.updatedAt)}</span>
       <div className="project-list-actions">
-        <button className="secondary-button" type="button" aria-label={`Buat revisi dari ${project.name}`} disabled={cloningProjectId !== null} onClick={() => void cloneProject(project)}>
-          {cloningProjectId === project.id ? "Menyalin…" : "＋ Revisi"}
+        <button className="secondary-button" type="button" aria-label={`Duplikat ${project.name}`} disabled={cloningProjectId !== null} onClick={() => void cloneProject(project)}>
+          {cloningProjectId === project.id ? "Menyalin…" : "⧉ Duplikat"}
         </button>
         <button className="secondary-button" type="button" aria-label={`Edit ${project.name}`} onClick={() => navigate(`/calculator?project=${encodeURIComponent(project.id)}`)}>Edit</button>
         <button className="secondary-button" type="button" aria-label={`Cetak ${project.name}`} onClick={() => navigate(`/projects/${encodeURIComponent(project.id)}/print`)}>Cetak</button>
@@ -187,7 +135,7 @@ export function ProjectsPage() {
         <div className="page-intro">
           <p className="eyebrow">ARSIP PERHITUNGAN</p>
           <h1>Proyek</h1>
-          <p className="page-description">Proyek asli dan seluruh revisinya dikelompokkan bersama. Membuat revisi tidak mengubah proyek sumber.</p>
+          <p className="page-description">Kelola proyek tersimpan. Duplikat membuat salinan mandiri tanpa mengubah proyek sumber.</p>
         </div>
         <button className="primary-button" type="button" onClick={() => navigate("/calculator")}>＋ Buat perhitungan</button>
       </div>
@@ -241,25 +189,6 @@ export function ProjectsPage() {
         </>
       )}
       {actionError && !pendingDelete && <div className="notice-banner error" role="alert">{actionError}</div>}
-      {comparison && (() => {
-        const originalTotal = estimateProjectTotal(comparison.original);
-        const revisionTotal = estimateProjectTotal(comparison.revision);
-        const delta = revisionTotal - originalTotal;
-        const money = (value: number) => new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(value);
-        return <div className="formula-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setComparison(null); }}>
-          <section className="formula-create-modal" role="dialog" aria-modal="true" aria-labelledby="compare-project-title">
-            <p className="eyebrow">PERBANDINGAN VERSI</p>
-            <h2 id="compare-project-title">Proyek asli vs revisi</h2>
-            <div className="project-compare-grid">
-              <div><small>ASLI</small><strong>{comparison.original.name}</strong><span>{comparison.original.lines.length} model kusen</span><b>{money(originalTotal)}</b></div>
-              <div><small>REVISI</small><strong>{comparison.revision.name}</strong><span>{comparison.revision.lines.length} model kusen</span><b>{money(revisionTotal)}</b></div>
-            </div>
-            <div className="project-compare-delta"><span>Selisih estimasi total</span><strong>{delta > 0 ? "+" : ""}{money(delta)}</strong></div>
-            <p className="page-description">Perhitungan menggunakan snapshot kuantitas dan harga pada masing-masing versi. Item tanpa harga tidak dijumlahkan.</p>
-            <div className="formula-modal-actions"><button className="secondary-button" type="button" onClick={() => setComparison(null)}>Tutup</button></div>
-          </section>
-        </div>;
-      })()}
       {pendingDelete && <div className="formula-modal-backdrop formula-confirm-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && deletingProjectId === null) setPendingDelete(null); }}>
         <section className="formula-create-modal formula-confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="delete-project-title" aria-describedby="delete-project-description">
           <p className="eyebrow">ARSIP PROYEK</p>
